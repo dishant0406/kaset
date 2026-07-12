@@ -85,7 +85,12 @@ public final class KasetEmbeddedController {
     public private(set) var nowPlaying = KasetNowPlayingSnapshot()
     public private(set) var queueItems: [KasetQueueItemSnapshot] = []
     public private(set) var isInitialized = false
+    public var shouldMountPlaybackHost: Bool {
+        self.playerService.pendingPlayVideoId != nil || self.playerService.currentTrack != nil
+    }
 
+    @ObservationIgnored private var embeddedPlaybackGeneration = 0
+    @ObservationIgnored private var queuePlaybackTask: Task<Void, Never>?
     @ObservationIgnored let authService: AuthService
     @ObservationIgnored let webKitManager: WebKitManager
     @ObservationIgnored let playerService: PlayerService
@@ -216,14 +221,23 @@ public final class KasetEmbeddedController {
     public func playQueueItem(id: UUID) {
         guard let index = self.playerService.queueEntries.firstIndex(where: { $0.id == id }) else { return }
         let songs = self.playerService.queueEntries.map(\.song)
-        Task { @MainActor in
+        self.embeddedPlaybackGeneration &+= 1
+        let generation = self.embeddedPlaybackGeneration
+        self.queuePlaybackTask?.cancel()
+        self.queuePlaybackTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            guard generation == self.embeddedPlaybackGeneration else { return }
             await self.playerService.playQueue(songs, startingAt: index)
+            guard !Task.isCancelled, generation == self.embeddedPlaybackGeneration else { return }
             self.updateNowPlaying()
             self.updateQueueSnapshot()
         }
     }
 
     public func stopPlayback() {
+        self.embeddedPlaybackGeneration &+= 1
+        self.queuePlaybackTask?.cancel()
+        self.queuePlaybackTask = nil
         self.playerService.clearPlaybackForEmbeddedShutdown()
         self.youtubePlayerService.stop()
         SingletonPlayerWebView.shared.tearDown()

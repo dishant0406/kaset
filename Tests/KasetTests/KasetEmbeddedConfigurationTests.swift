@@ -83,5 +83,7 @@ struct KasetEmbeddedConfigurationTests {
         #expect(!controller.nowPlaying.hasActiveItem)
         #expect(controller.nowPlaying.progress == 0)
         #expect(controller.nowPlaying.duration == 0)
+        #expect(!controller.shouldMountPlaybackHost)
+        #expect(!controller.playerService.acceptsWebPlaybackUpdates)
     }
 }

@@ -22,6 +22,7 @@ extension PlayerService {
     @discardableResult
     func playQueue(_ songs: [Song], startingAt index: Int = 0, deferringSmartShuffleFill: Bool) async -> Int? {
         guard !songs.isEmpty else { return nil }
+        let requestGeneration = self.playbackRequestGeneration
         // A new playback replaces the queue: reset smart-shuffle bookkeeping and cancel any
         // in-flight fill so the prior queue's state cannot starve or pollute this one.
         self.resetSmartShuffleForNewQueue()
@@ -54,6 +55,7 @@ extension PlayerService {
         if let song = self.queue[safe: self.currentIndex] {
             await self.play(song: song)
         }
+        guard requestGeneration == self.playbackRequestGeneration else { return loadGeneration }
         self.saveQueueForPersistence()
         // While a deferred load is pending, `endQueueLoading` performs the single authoritative fill
         // against the complete playlist (the `isQueueLoading` guard already no-ops a call here).

@@ -657,8 +657,13 @@ final class SingletonPlayerWebView {
             let trackChanged = body["trackChanged"] as? Bool ?? false
             let likeStatus = Self.likeStatus(from: body["likeStatus"] as? String)
             let hasVideo = body["hasVideo"] as? Bool ?? false
+            let playbackGeneration = self.playerService.playbackRequestGeneration
 
             Task { @MainActor in
+                guard playbackGeneration == self.playerService.playbackRequestGeneration,
+                      self.playerService.acceptsWebPlaybackUpdates
+                else { return }
+
                 self.playerService.updatePlaybackState(
                     isPlaying: isPlaying,
                     progress: Double(progress),

@@ -273,6 +273,11 @@ final class PlayerService: NSObject, PlayerServiceProtocol {
     var mixContinuationToken: String?
     var mixContinuationRequiresAuth = false
     var playbackRequestGeneration = 0
+    var ignoresWebPlaybackUpdatesUntilNextLoad = false
+
+    var acceptsWebPlaybackUpdates: Bool {
+        !self.ignoresWebPlaybackUpdatesUntilNextLoad
+    }
 
     /// Whether we're currently fetching more mix songs.
     var isFetchingMoreMixSongs: Bool = false

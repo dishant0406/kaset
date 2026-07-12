@@ -83,6 +83,7 @@ extension PlayerService {
     func play(videoId: String) async {
         self.logger.debug("play() called with videoId: \(videoId)")
         self.logger.info("Playing video: \(videoId)")
+        self.ignoresWebPlaybackUpdatesUntilNextLoad = false
         self.clearRestoredPlaybackSessionState()
         self.currentEpisode = nil
         self.state = .loading
@@ -131,6 +132,7 @@ extension PlayerService {
     ) async {
         self.logger.info("Playing song: \(song.title)")
         self.logger.debug("Web load strategy: \(String(describing: webLoadStrategy))")
+        self.ignoresWebPlaybackUpdatesUntilNextLoad = false
         self.clearRestoredPlaybackSessionState()
         self.currentEpisode = episode
         // Brief `.loading` until the observer reports playback; in-place restarts may flash loading briefly.
@@ -586,6 +588,7 @@ extension PlayerService {
     /// Clears playback, queue, saved queue, and WebView state for embedded hosts.
     func clearPlaybackForEmbeddedShutdown() {
         self.logger.info("Clearing playback state for embedded shutdown")
+        self.ignoresWebPlaybackUpdatesUntilNextLoad = true
         self.clearSavedQueue()
         self.clearPlaybackForPrivacyBoundary(persistEmptyQueue: true)
     }
