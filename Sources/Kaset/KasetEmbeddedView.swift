@@ -169,6 +169,13 @@ public final class KasetEmbeddedController {
         }
     }
 
+    public func seek(to time: TimeInterval) {
+        Task { @MainActor in
+            await self.playerService.seek(to: time)
+            self.updateNowPlaying()
+        }
+    }
+
     public func stopPlayback() {
         Task { @MainActor in
             await self.playerService.stop()
