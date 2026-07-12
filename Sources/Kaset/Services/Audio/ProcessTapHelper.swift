@@ -323,9 +323,9 @@ final class ProcessTapHelper {
         guard sizeStatus == noErr, size > 0 else {
             return []
         }
-        let count = Int(size) / MemoryLayout<AudioObjectID>.size
-        guard count > 0 else { return [] }
-        var objects = [AudioObjectID](repeating: 0, count: count)
+        let objectCount = Int(size) / MemoryLayout<AudioObjectID>.size
+        guard objectCount > 0 else { return [] }
+        var objects = [AudioObjectID](repeating: 0, count: objectCount)
         let status = objects.withUnsafeMutableBufferPointer { buffer -> OSStatus in
             guard let base = buffer.baseAddress else { return -1 }
             return AudioObjectGetPropertyData(

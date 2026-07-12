@@ -536,7 +536,6 @@ struct YTMusicClientContinuationResetTests {
         #expect(continuationRequestCount.count == 1)
     }
 
-    // swiftlint:disable:next modifier_order
     private nonisolated static func homePayload(cursor: String) -> [String: Any] {
         [
             "contents": [
@@ -560,7 +559,6 @@ struct YTMusicClientContinuationResetTests {
         ]
     }
 
-    // swiftlint:disable:next modifier_order
     private nonisolated static func homeContinuationPayload(nextCursor: String) -> [String: Any] {
         [
             "continuationContents": [

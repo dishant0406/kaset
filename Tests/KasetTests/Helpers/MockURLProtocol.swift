@@ -8,7 +8,6 @@ final class MockURLProtocol: URLProtocol {
 
     private static let sessionIDHeader = "X-Kaset-MockURLProtocol-Session-ID"
     private static let handlersLock = NSLock()
-    // swiftlint:disable:next modifier_order
     private nonisolated(unsafe) static var handlersBySessionID: [String: RequestHandler] = [:]
 
     /// Legacy fallback handler for older tests. Prefer `makeMockSession(handler:)`
@@ -67,7 +66,7 @@ final class MockURLProtocol: URLProtocol {
     /// Sets the request handler associated with a specific mock session.
     static func setRequestHandler(for session: URLSession, _ handler: @escaping RequestHandler) {
         self.handlersLock.withLock {
-            guard let sessionID = session.configuration.httpAdditionalHeaders?[Self.sessionIDHeader] as? String else {
+            guard let sessionID = session.configuration.httpAdditionalHeaders?[sessionIDHeader] as? String else {
                 Self.requestHandler = handler
                 return
             }
@@ -78,7 +77,7 @@ final class MockURLProtocol: URLProtocol {
     /// Removes the request handler associated with a specific mock session.
     static func reset(session: URLSession) {
         self.handlersLock.withLock {
-            guard let sessionID = session.configuration.httpAdditionalHeaders?[Self.sessionIDHeader] as? String else {
+            guard let sessionID = session.configuration.httpAdditionalHeaders?[sessionIDHeader] as? String else {
                 Self.requestHandler = nil
                 return
             }

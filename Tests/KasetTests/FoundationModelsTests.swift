@@ -174,8 +174,8 @@ struct FoundationModelsBudgetTests {
 
     @Test("bestFittingPrefixCount allows zero-line fallback")
     func bestFittingPrefixCountAllowsZeroLineFallback() async {
-        let bestFit = await FoundationModelsService.bestFittingPrefixCount(maxCount: 4) { count in
-            count == 0
+        let bestFit = await FoundationModelsService.bestFittingPrefixCount(maxCount: 4) { prefixCount in
+            prefixCount == 0
         }
 
         #expect(bestFit == 0)

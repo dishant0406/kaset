@@ -10,9 +10,13 @@ let package = Package(
         .macOS("15.4"),
     ],
     products: [
+        .library(
+            name: "KasetEmbedded",
+            targets: ["Kaset"]
+        ),
         .executable(
             name: "Kaset",
-            targets: ["Kaset"]
+            targets: ["KasetApp"]
         ),
         .executable(
             name: "api-explorer",
@@ -23,13 +27,15 @@ let package = Package(
         .package(url: "https://github.com/sparkle-project/Sparkle", from: "2.8.1"),
     ],
     targets: [
-        // Main app executable
-        .executableTarget(
+        // Embeddable app surface used by host applications such as Kaji.
+        .target(
             name: "Kaset",
             dependencies: [
                 .product(name: "Sparkle", package: "Sparkle"),
             ],
+            path: "Sources/Kaset",
             exclude: [
+                "KasetApp.swift",
                 "Resources/AppIcon.icon",
                 "Resources/kaset.icns",
                 // The checked-in .lproj files are the SwiftPM/Xcode 26 runtime
@@ -48,6 +54,18 @@ let package = Package(
                 .process("Resources/Kaset.sdef"),
                 .copy("Extensions"),
             ],
+            swiftSettings: [
+                .swiftLanguageMode(.v6),
+                .enableExperimentalFeature("StrictConcurrency"),
+            ]
+        ),
+        // Main app executable
+        .executableTarget(
+            name: "KasetApp",
+            dependencies: [
+                "Kaset",
+            ],
+            path: "Sources/KasetApp",
             swiftSettings: [
                 .swiftLanguageMode(.v6),
                 .enableExperimentalFeature("StrictConcurrency"),
