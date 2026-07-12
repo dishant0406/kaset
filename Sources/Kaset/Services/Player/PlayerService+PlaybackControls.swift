@@ -583,6 +583,13 @@ extension PlayerService {
         self.clearPlaybackForPrivacyBoundary(persistEmptyQueue: true)
     }
 
+    /// Clears playback, queue, saved queue, and WebView state for embedded hosts.
+    func clearPlaybackForEmbeddedShutdown() {
+        self.logger.info("Clearing playback state for embedded shutdown")
+        self.clearSavedQueue()
+        self.clearPlaybackForPrivacyBoundary(persistEmptyQueue: true)
+    }
+
     private func clearPlaybackForPrivacyBoundary(persistEmptyQueue: Bool) {
         self.invalidatePendingPlaybackRequests()
         self.clearRestoredPlaybackSessionState()

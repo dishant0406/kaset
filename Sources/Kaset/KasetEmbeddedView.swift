@@ -48,6 +48,33 @@ public struct KasetNowPlayingSnapshot: Equatable, Sendable {
     }
 }
 
+// MARK: - KasetQueueItemSnapshot
+
+public struct KasetQueueItemSnapshot: Equatable, Identifiable, Sendable {
+    public let id: UUID
+    public let title: String
+    public let subtitle: String
+    public let durationText: String
+    public let isCurrent: Bool
+    public let isSuggested: Bool
+
+    public init(
+        id: UUID,
+        title: String,
+        subtitle: String,
+        durationText: String,
+        isCurrent: Bool,
+        isSuggested: Bool
+    ) {
+        self.id = id
+        self.title = title
+        self.subtitle = subtitle
+        self.durationText = durationText
+        self.isCurrent = isCurrent
+        self.isSuggested = isSuggested
+    }
+}
+
 // MARK: - KasetEmbeddedController
 
 @MainActor
@@ -56,6 +83,7 @@ public final class KasetEmbeddedController {
     public let id = UUID()
     public let configuration: KasetEmbeddedConfiguration
     public private(set) var nowPlaying = KasetNowPlayingSnapshot()
+    public private(set) var queueItems: [KasetQueueItemSnapshot] = []
     public private(set) var isInitialized = false
 
     @ObservationIgnored let authService: AuthService
@@ -134,6 +162,7 @@ public final class KasetEmbeddedController {
         self.syncedLyricsService = syncedLyrics
 
         self.updateNowPlaying()
+        self.updateQueueSnapshot()
         self.observePlayerState()
     }
 
@@ -149,12 +178,14 @@ public final class KasetEmbeddedController {
         await self.accountService.fetchAccounts()
         self.isInitialized = true
         self.updateNowPlaying()
+        self.updateQueueSnapshot()
     }
 
     public func playPause() {
         Task { @MainActor in
             await self.playerService.playPause()
             self.updateNowPlaying()
+            self.updateQueueSnapshot()
         }
     }
 
@@ -162,6 +193,7 @@ public final class KasetEmbeddedController {
         Task { @MainActor in
             await self.playerService.next()
             self.updateNowPlaying()
+            self.updateQueueSnapshot()
         }
     }
 
@@ -169,6 +201,7 @@ public final class KasetEmbeddedController {
         Task { @MainActor in
             await self.playerService.previous()
             self.updateNowPlaying()
+            self.updateQueueSnapshot()
         }
     }
 
@@ -176,19 +209,30 @@ public final class KasetEmbeddedController {
         Task { @MainActor in
             await self.playerService.seek(to: time)
             self.updateNowPlaying()
+            self.updateQueueSnapshot()
+        }
+    }
+
+    public func playQueueItem(id: UUID) {
+        guard let index = self.playerService.queueEntries.firstIndex(where: { $0.id == id }) else { return }
+        let songs = self.playerService.queueEntries.map(\.song)
+        Task { @MainActor in
+            await self.playerService.playQueue(songs, startingAt: index)
+            self.updateNowPlaying()
+            self.updateQueueSnapshot()
         }
     }
 
     public func stopPlayback() {
-        Task { @MainActor in
-            await self.playerService.stop()
-            self.updateNowPlaying()
-        }
+        self.playerService.clearPlaybackForEmbeddedShutdown()
         self.youtubePlayerService.stop()
         SingletonPlayerWebView.shared.tearDown()
         YouTubeWatchWebView.shared.tearDown()
         VideoWindowController.shared.close()
         YouTubeVideoWindowController.shared.close()
+        MiniPlayerWindowController.shared.close()
+        self.updateNowPlaying()
+        self.updateQueueSnapshot()
     }
 
     public func shutdown() {
@@ -209,6 +253,20 @@ public final class KasetEmbeddedController {
         )
     }
 
+    func updateQueueSnapshot() {
+        let currentID = self.playerService.currentQueueEntryID
+        self.queueItems = self.playerService.queueEntries.map { entry in
+            KasetQueueItemSnapshot(
+                id: entry.id,
+                title: entry.song.title,
+                subtitle: entry.song.artistsDisplay,
+                durationText: entry.song.durationDisplay,
+                isCurrent: entry.id == currentID,
+                isSuggested: entry.source == .suggested
+            )
+        }
+    }
+
     private func observePlayerState() {
         withObservationTracking {
             _ = self.playerService.currentTrack?.title
@@ -216,10 +274,13 @@ public final class KasetEmbeddedController {
             _ = self.playerService.isPlaying
             _ = self.playerService.progress
             _ = self.playerService.duration
+            _ = self.playerService.queueEntries
+            _ = self.playerService.currentQueueEntryID
         } onChange: {
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 self.updateNowPlaying()
+                self.updateQueueSnapshot()
                 self.observePlayerState()
             }
         }
