@@ -1,3 +1,4 @@
+import Observation
 import SwiftUI
 
 // MARK: - KasetEmbeddedConfiguration
@@ -20,32 +21,56 @@ public enum KasetPresentationMode: Sendable {
     case sidePanel
 }
 
-// MARK: - KasetEmbeddedView
+// MARK: - KasetNowPlayingSnapshot
 
-public struct KasetEmbeddedView: View {
-    private let configuration: KasetEmbeddedConfiguration
-    @State private var authService = AuthService()
-    @State private var webKitManager = WebKitManager.shared
-    @State private var playerService = PlayerService()
-    @State private var youtubePlayerService: YouTubePlayerService
-    @State private var playbackArbiter: PlaybackArbiter
-    @State private var sharedClient: any YTMusicClientProtocol
-    @State private var sharedYouTubeClient: any YouTubeClientProtocol
-    @State private var favoritesManager = FavoritesManager.shared
-    @State private var sidebarPinnedItemsManager = SidebarPinnedItemsManager.shared
-    @State private var likeStatusManager = SongLikeStatusManager.shared
-    @State private var accountService: AccountService?
-    @State private var scrobblingCoordinator: ScrobblingCoordinator
-    @State private var syncedLyricsService: SyncedLyricsService
-    @State private var equalizerService = EqualizerService.shared
-    @State private var settings = SettingsManager.shared
-    @State private var podcastsAvailabilityService = PodcastsAvailabilityService()
-    @State private var searchFocusTrigger = false
-    @State private var navigationSelection: NavigationItem? = SettingsManager.shared.launchNavigationItem
-    @State private var youtubeNavigationSelection: YouTubeNavigationItem? = .home
-    @State private var showCommandBar = false
-    @State private var showWhatsNew = false
-    @State private var didCompleteStartupPlaybackCleanup = false
+public struct KasetNowPlayingSnapshot: Equatable, Sendable {
+    public var title: String
+    public var subtitle: String
+    public var isPlaying: Bool
+    public var progress: TimeInterval
+    public var duration: TimeInterval
+
+    public init(
+        title: String = "Not Playing",
+        subtitle: String = "Kaset",
+        isPlaying: Bool = false,
+        progress: TimeInterval = 0,
+        duration: TimeInterval = 0
+    ) {
+        self.title = title
+        self.subtitle = subtitle
+        self.isPlaying = isPlaying
+        self.progress = progress
+        self.duration = duration
+    }
+}
+
+// MARK: - KasetEmbeddedController
+
+@MainActor
+@Observable
+public final class KasetEmbeddedController {
+    public let id = UUID()
+    public let configuration: KasetEmbeddedConfiguration
+    public private(set) var nowPlaying = KasetNowPlayingSnapshot()
+    public private(set) var isInitialized = false
+
+    @ObservationIgnored let authService: AuthService
+    @ObservationIgnored let webKitManager: WebKitManager
+    @ObservationIgnored let playerService: PlayerService
+    @ObservationIgnored let youtubePlayerService: YouTubePlayerService
+    @ObservationIgnored let playbackArbiter: PlaybackArbiter
+    @ObservationIgnored let sharedClient: any YTMusicClientProtocol
+    @ObservationIgnored let sharedYouTubeClient: any YouTubeClientProtocol
+    @ObservationIgnored let favoritesManager = FavoritesManager.shared
+    @ObservationIgnored let sidebarPinnedItemsManager = SidebarPinnedItemsManager.shared
+    @ObservationIgnored let likeStatusManager = SongLikeStatusManager.shared
+    @ObservationIgnored let accountService: AccountService
+    @ObservationIgnored let scrobblingCoordinator: ScrobblingCoordinator
+    @ObservationIgnored let syncedLyricsService: SyncedLyricsService
+    @ObservationIgnored let equalizerService = EqualizerService.shared
+    @ObservationIgnored let settings = SettingsManager.shared
+    @ObservationIgnored let podcastsAvailabilityService = PodcastsAvailabilityService()
 
     public init(configuration: KasetEmbeddedConfiguration = .standalone) {
         self.configuration = configuration
@@ -80,29 +105,137 @@ public struct KasetEmbeddedView: View {
         youtubePlayer.youtubeClient = youtubeClient
         let arbiter = PlaybackArbiter(playerService: player, youtubePlayerService: youtubePlayer)
 
-        _authService = State(initialValue: auth)
-        _webKitManager = State(initialValue: webkit)
-        _playerService = State(initialValue: player)
-        _youtubePlayerService = State(initialValue: youtubePlayer)
-        _playbackArbiter = State(initialValue: arbiter)
-        _sharedClient = State(initialValue: client)
-        _sharedYouTubeClient = State(initialValue: youtubeClient)
-        _syncedLyricsService = State(initialValue: SyncedLyricsService(providers: [
+        let syncedLyrics = SyncedLyricsService(providers: [
             YTMusicSyncedProvider(client: client),
             LRCLibProvider(),
-        ]))
-        _accountService = State(initialValue: account)
-
+        ])
         let lastFMService = LastFMService(credentialStore: KeychainCredentialStore())
         let mixTracklistParser = MixTracklistParser(youTubeClient: youtubeClient)
-        let scrobblingCoordinator = ScrobblingCoordinator(
+        let scrobbling = ScrobblingCoordinator(
             playerService: player,
             services: [lastFMService],
             mixTracklistParser: mixTracklistParser
         )
-        scrobblingCoordinator.restoreAuthState()
-        scrobblingCoordinator.startMonitoring()
-        _scrobblingCoordinator = State(initialValue: scrobblingCoordinator)
+        scrobbling.restoreAuthState()
+        scrobbling.startMonitoring()
+
+        self.authService = auth
+        self.webKitManager = webkit
+        self.playerService = player
+        self.youtubePlayerService = youtubePlayer
+        self.playbackArbiter = arbiter
+        self.sharedClient = client
+        self.sharedYouTubeClient = youtubeClient
+        self.accountService = account
+        self.scrobblingCoordinator = scrobbling
+        self.syncedLyricsService = syncedLyrics
+
+        self.updateNowPlaying()
+        self.observePlayerState()
+    }
+
+    public func initializeIfNeeded() async {
+        guard !self.isInitialized else { return }
+        await self.authService.checkLoginStatus()
+        if self.authService.state.isLoggedIn {
+            self.playerService.clearGuestPlaybackForAuthenticatedStartup()
+        } else {
+            self.playerService.clearPlaybackForGuestStartup()
+            self.youtubePlayerService.stop()
+        }
+        await self.accountService.fetchAccounts()
+        self.isInitialized = true
+        self.updateNowPlaying()
+    }
+
+    public func playPause() {
+        Task { @MainActor in
+            await self.playerService.playPause()
+            self.updateNowPlaying()
+        }
+    }
+
+    public func next() {
+        Task { @MainActor in
+            await self.playerService.next()
+            self.updateNowPlaying()
+        }
+    }
+
+    public func previous() {
+        Task { @MainActor in
+            await self.playerService.previous()
+            self.updateNowPlaying()
+        }
+    }
+
+    public func stopPlayback() {
+        Task { @MainActor in
+            await self.playerService.stop()
+            self.updateNowPlaying()
+        }
+        self.youtubePlayerService.stop()
+        SingletonPlayerWebView.shared.tearDown()
+        YouTubeWatchWebView.shared.tearDown()
+        VideoWindowController.shared.close()
+        YouTubeVideoWindowController.shared.close()
+    }
+
+    public func shutdown() {
+        self.stopPlayback()
+        self.scrobblingCoordinator.stopMonitoring(finalizeCurrentTrack: true)
+        MiniPlayerWindowController.shared.close()
+    }
+
+    func updateNowPlaying() {
+        let track = self.playerService.currentTrack
+        self.nowPlaying = KasetNowPlayingSnapshot(
+            title: track?.title ?? String(localized: "Not Playing"),
+            subtitle: track?.artistsDisplay ?? String(localized: "Kaset"),
+            isPlaying: self.playerService.isPlaying,
+            progress: self.playerService.progress,
+            duration: self.playerService.duration
+        )
+    }
+
+    private func observePlayerState() {
+        withObservationTracking {
+            _ = self.playerService.currentTrack?.title
+            _ = self.playerService.currentTrack?.artistsDisplay
+            _ = self.playerService.isPlaying
+            _ = self.playerService.progress
+            _ = self.playerService.duration
+        } onChange: {
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.updateNowPlaying()
+                self.observePlayerState()
+            }
+        }
+    }
+}
+
+// MARK: - KasetEmbeddedView
+
+public struct KasetEmbeddedView: View {
+    private let configuration: KasetEmbeddedConfiguration
+    @State private var controller: KasetEmbeddedController
+    @State private var searchFocusTrigger = false
+    @State private var navigationSelection: NavigationItem? = SettingsManager.shared.launchNavigationItem
+    @State private var youtubeNavigationSelection: YouTubeNavigationItem? = .home
+    @State private var showCommandBar = false
+    @State private var showWhatsNew = false
+    @State private var didCompleteStartupPlaybackCleanup = false
+
+    public init(configuration: KasetEmbeddedConfiguration = .standalone) {
+        let controller = KasetEmbeddedController(configuration: configuration)
+        self.configuration = configuration
+        _controller = State(initialValue: controller)
+    }
+
+    public init(controller: KasetEmbeddedController, configuration: KasetEmbeddedConfiguration = .standalone) {
+        self.configuration = configuration
+        _controller = State(initialValue: controller)
     }
 
     public var body: some View {
@@ -110,68 +243,92 @@ public struct KasetEmbeddedView: View {
             navigationSelection: self.$navigationSelection,
             youtubeNavigationSelection: self.$youtubeNavigationSelection,
             didCompleteStartupPlaybackCleanup: self.$didCompleteStartupPlaybackCleanup,
-            client: self.sharedClient,
-            youtubeClient: self.sharedYouTubeClient
+            client: self.controller.sharedClient,
+            youtubeClient: self.controller.sharedYouTubeClient
         )
-        .id(self.settings.contentLanguage)
-        .environment(\.locale, self.settings.contentLanguage.locale)
-        .environment(self.authService)
-        .environment(self.webKitManager)
-        .environment(self.playerService)
-        .environment(self.youtubePlayerService)
-        .environment(self.favoritesManager)
-        .environment(self.sidebarPinnedItemsManager)
-        .environment(self.likeStatusManager)
-        .environment(self.accountService)
-        .environment(self.scrobblingCoordinator)
-        .environment(self.syncedLyricsService)
-        .environment(self.equalizerService)
-        .environment(self.podcastsAvailabilityService)
+        .id(self.controller.settings.contentLanguage)
+        .environment(\.locale, self.controller.settings.contentLanguage.locale)
+        .environment(self.controller.authService)
+        .environment(self.controller.webKitManager)
+        .environment(self.controller.playerService)
+        .environment(self.controller.youtubePlayerService)
+        .environment(self.controller.favoritesManager)
+        .environment(self.controller.sidebarPinnedItemsManager)
+        .environment(self.controller.likeStatusManager)
+        .environment(self.controller.accountService)
+        .environment(self.controller.scrobblingCoordinator)
+        .environment(self.controller.syncedLyricsService)
+        .environment(self.controller.equalizerService)
+        .environment(self.controller.podcastsAvailabilityService)
         .environment(\.searchFocusTrigger, self.$searchFocusTrigger)
         .environment(\.navigationSelection, self.$navigationSelection)
         .environment(\.showCommandBar, self.$showCommandBar)
         .environment(\.showWhatsNew, self.$showWhatsNew)
-        .environment(\.usesLegacyMacOS15UI, self.settings.useLegacyMacOS15UI)
+        .environment(\.usesLegacyMacOS15UI, self.controller.settings.useLegacyMacOS15UI)
         .environment(\.kasetPresentationMode, self.configuration.presentationMode)
         .task {
             await self.initializeSession()
         }
-        .onChange(of: self.playerService.isPlaying) { _, isPlaying in
+        .onChange(of: self.controller.playerService.isPlaying) { _, isPlaying in
             if isPlaying {
-                self.equalizerService.retryStartIfEnabled()
-                self.playbackArbiter.musicDidStartPlaying()
+                self.controller.equalizerService.retryStartIfEnabled()
+                self.controller.playbackArbiter.musicDidStartPlaying()
             }
+            self.controller.updateNowPlaying()
         }
-        .onChange(of: self.youtubePlayerService.surfaceLocation) { _, location in
+        .onChange(of: self.controller.youtubePlayerService.surfaceLocation) { _, location in
             if location == .floating {
-                YouTubeVideoWindowController.shared.show(youtubePlayerService: self.youtubePlayerService, authService: self.authService)
+                YouTubeVideoWindowController.shared.show(
+                    youtubePlayerService: self.controller.youtubePlayerService,
+                    authService: self.controller.authService
+                )
             } else {
                 YouTubeVideoWindowController.shared.close()
             }
         }
-        .onChange(of: self.youtubePlayerService.popInRequest) { _, request in
+        .onChange(of: self.controller.youtubePlayerService.popInRequest) { _, request in
             guard request != nil else { return }
-            self.settings.appSource = .video
+            self.controller.settings.appSource = .video
         }
         .task {
             NowPlayingManager.shared.configureYouTubeRouting(
-                youtubePlayerService: self.youtubePlayerService,
-                arbiter: self.playbackArbiter
+                youtubePlayerService: self.controller.youtubePlayerService,
+                arbiter: self.controller.playbackArbiter
             )
         }
     }
 
     private func initializeSession() async {
-        await self.authService.checkLoginStatus()
-        if !self.didCompleteStartupPlaybackCleanup {
-            if self.authService.state.isLoggedIn {
-                self.playerService.clearGuestPlaybackForAuthenticatedStartup()
-            } else {
-                self.playerService.clearPlaybackForGuestStartup()
-                self.youtubePlayerService.stop()
+        await self.controller.initializeIfNeeded()
+        self.didCompleteStartupPlaybackCleanup = self.controller.isInitialized
+    }
+}
+
+// MARK: - KasetEmbeddedPlaybackHost
+
+public struct KasetEmbeddedPlaybackHost: View {
+    @State private var controller: KasetEmbeddedController
+
+    public init(controller: KasetEmbeddedController) {
+        _controller = State(initialValue: controller)
+    }
+
+    public var body: some View {
+        @Bindable var player = self.controller.playerService
+
+        Group {
+            if let videoId = player.pendingPlayVideoId {
+                PersistentPlayerView(videoId: videoId, isExpanded: false)
+                    .frame(width: 1, height: 1)
+                    .opacity(0)
+                    .allowsHitTesting(false)
             }
-            self.didCompleteStartupPlaybackCleanup = true
         }
-        await self.accountService?.fetchAccounts()
+        .environment(self.controller.authService)
+        .environment(self.controller.webKitManager)
+        .environment(self.controller.playerService)
+        .transaction { transaction in
+            transaction.animation = nil
+        }
     }
 }

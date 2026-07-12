@@ -116,9 +116,12 @@ extension View {
 // MARK: - Bundle Localization Override
 
 extension Bundle {
+    private nonisolated(unsafe) static var didEnableAppLocalizationOverride = false
+
     /// Redirects SwiftUI views (`Text`, `Button`, `Label`, etc.) to use
     /// `AppLocalization.overrideBundle` when a language override is active.
     static func enableAppLocalizationOverride() {
+        guard !self.didEnableAppLocalizationOverride else { return }
         let original = #selector(localizedString(forKey:value:table:))
         let swizzled = #selector(_appOverrideLocalizedString(forKey:value:table:))
 
@@ -127,6 +130,7 @@ extension Bundle {
         else { return }
 
         method_exchangeImplementations(originalMethod, swizzledMethod)
+        self.didEnableAppLocalizationOverride = true
     }
 
     @objc private func _appOverrideLocalizedString(forKey key: String, value: String?, table tableName: String?) -> String {
