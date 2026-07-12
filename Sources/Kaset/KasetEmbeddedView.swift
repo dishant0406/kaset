@@ -29,19 +29,22 @@ public struct KasetNowPlayingSnapshot: Equatable, Sendable {
     public var isPlaying: Bool
     public var progress: TimeInterval
     public var duration: TimeInterval
+    public var hasActiveItem: Bool
 
     public init(
         title: String = "Not Playing",
         subtitle: String = "Kaset",
         isPlaying: Bool = false,
         progress: TimeInterval = 0,
-        duration: TimeInterval = 0
+        duration: TimeInterval = 0,
+        hasActiveItem: Bool = false
     ) {
         self.title = title
         self.subtitle = subtitle
         self.isPlaying = isPlaying
         self.progress = progress
         self.duration = duration
+        self.hasActiveItem = hasActiveItem
     }
 }
 
@@ -201,7 +204,8 @@ public final class KasetEmbeddedController {
             subtitle: track?.artistsDisplay ?? String(localized: "Kaset"),
             isPlaying: self.playerService.isPlaying,
             progress: self.playerService.progress,
-            duration: self.playerService.duration
+            duration: self.playerService.duration,
+            hasActiveItem: track != nil
         )
     }
 

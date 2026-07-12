@@ -43,5 +43,6 @@ struct KasetEmbeddedConfigurationTests {
         #expect(controller.nowPlaying.isPlaying)
         #expect(controller.nowPlaying.progress == 42)
         #expect(controller.nowPlaying.duration == 180)
+        #expect(controller.nowPlaying.hasActiveItem)
     }
 }
