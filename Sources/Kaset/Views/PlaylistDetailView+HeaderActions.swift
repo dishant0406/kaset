@@ -45,7 +45,7 @@ extension PlaylistDetailView {
         fallbackAlbum: Album,
         showsTitles: Bool
     ) -> some View {
-        HStack(spacing: 16) {
+        HStack(spacing: self.presentationMode == .sidePanel ? 8 : 16) {
             self.playbackButtons(
                 detail,
                 playableTracks: playableTracks,

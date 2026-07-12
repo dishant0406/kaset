@@ -1,3 +1,5 @@
+// swiftlint:disable file_length
+
 import FoundationModels
 import SwiftUI
 
@@ -16,6 +18,7 @@ struct PlaylistDetailView: View {
     @Environment(SongLikeStatusManager.self) private var likeStatusManager
     @Environment(LibraryViewModel.self) var libraryViewModel: LibraryViewModel?
     @Environment(\.dismiss) var dismiss
+    @Environment(\.kasetPresentationMode) var presentationMode
     /// Tracks whether this playlist has been added to library in this session.
     @State var isAddedToLibrary: Bool = false
     /// Whether the refine playlist sheet is visible.
@@ -145,54 +148,92 @@ struct PlaylistDetailView: View {
         // Inset the resting content while the scroll view stays edge-to-edge so
         // content extends under the floating glass sidebar; the accent backdrop
         // (which ignores the safe area) refracts through it.
-        .contentMargins(.horizontal, DetailContentLayout.horizontalInset, for: .scrollContent)
+        .contentMargins(.horizontal, DetailContentLayout.horizontalInset(for: self.presentationMode), for: .scrollContent)
         .topFade(style: .contentMask)
     }
 
+    @ViewBuilder
     private func headerView(_ detail: PlaylistDetail) -> some View {
-        HStack(alignment: .top, spacing: 20) {
-            // Thumbnail
-            CachedAsyncImage(url: detail.thumbnailURL?.highQualityThumbnailURL, targetSize: CGSize(width: 180, height: 180)) { image in
-                image
-                    .resizable()
-                    .aspectRatio(contentMode: .fill)
-            } placeholder: {
-                Rectangle()
-                    .fill(.quaternary)
-                    .overlay {
-                        Image(systemName: "music.note.list")
-                            .font(.system(size: 40))
-                            .foregroundStyle(.secondary)
-                    }
+        if self.presentationMode == .sidePanel {
+            self.compactHeaderView(detail)
+        } else {
+            HStack(alignment: .top, spacing: 20) {
+                self.headerArtwork(detail, size: 180)
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(self.contentKindText(for: detail))
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .textCase(.uppercase)
+
+                    Text(detail.title)
+                        .font(.title)
+                        .fontWeight(.bold)
+
+                    self.headerAuthorView(detail)
+
+                    Text(self.metadataText(for: detail))
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .padding(.top, 4)
+
+                    Spacer(minLength: 24)
+
+                    self.headerButtons(detail)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(width: 180, height: 180)
-            .clipShape(.rect(cornerRadius: 8))
-            .fadeIn(duration: 0.3)
-
-            // Info
-            VStack(alignment: .leading, spacing: 8) {
-                Text(self.contentKindText(for: detail))
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .textCase(.uppercase)
-
-                Text(detail.title)
-                    .font(.title)
-                    .fontWeight(.bold)
-
-                self.headerAuthorView(detail)
-
-                Text(self.metadataText(for: detail))
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .padding(.top, 4)
-
-                Spacer(minLength: 24)
-
-                self.headerButtons(detail)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
+    }
+
+    private func compactHeaderView(_ detail: PlaylistDetail) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .top, spacing: 14) {
+                self.headerArtwork(detail, size: 112)
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(self.contentKindText(for: detail))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .textCase(.uppercase)
+
+                    Text(detail.title)
+                        .font(.title3)
+                        .fontWeight(.bold)
+                        .lineLimit(3)
+                        .truncationMode(.tail)
+
+                    self.headerAuthorView(detail)
+
+                    Text(self.metadataText(for: detail))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            self.headerButtons(detail)
+        }
+    }
+
+    private func headerArtwork(_ detail: PlaylistDetail, size: CGFloat) -> some View {
+        CachedAsyncImage(url: detail.thumbnailURL?.highQualityThumbnailURL, targetSize: CGSize(width: size, height: size)) { image in
+            image
+                .resizable()
+                .aspectRatio(contentMode: .fill)
+        } placeholder: {
+            Rectangle()
+                .fill(.quaternary)
+                .overlay {
+                    Image(systemName: "music.note.list")
+                        .font(.system(size: size * 0.22))
+                        .foregroundStyle(.secondary)
+                }
+        }
+        .frame(width: size, height: size)
+        .clipShape(.rect(cornerRadius: 8))
+        .fadeIn(duration: 0.3)
     }
 
     @ViewBuilder
@@ -729,6 +770,7 @@ private struct PlaylistTrackRow<Menu: View>: View {
 
     @State private var isHovered: Bool = false
     @Environment(PlayerService.self) private var playerService
+    @Environment(\.kasetPresentationMode) private var presentationMode
 
     var body: some View {
         let isCurrent = self.playerService.currentTrack?.videoId == self.track.videoId
@@ -762,30 +804,39 @@ private struct PlaylistTrackRow<Menu: View>: View {
                             .font(.system(size: 14))
                             .foregroundStyle(isCurrent ? .red : .primary)
                             .lineLimit(1)
+                            .truncationMode(.tail)
+                            .layoutPriority(1)
                         if self.track.isExplicit == true {
                             ExplicitBadge()
                         }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .clipped()
                     if let subtitle = self.subtitle {
                         Text(subtitle)
                             .font(.system(size: 12))
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
+                            .truncationMode(.tail)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .clipped()
 
-                LikeButton(song: self.track, isRowHovered: self.isHovered, allowsActions: self.allowsLikeActions)
+                if self.presentationMode != .sidePanel {
+                    LikeButton(song: self.track, isRowHovered: self.isHovered, allowsActions: self.allowsLikeActions)
 
-                Text(self.track.durationDisplay)
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 45, alignment: .trailing)
+                    Text(self.track.durationDisplay)
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 45, alignment: .trailing)
+                }
             }
             .padding(.vertical, 8)
             .padding(.horizontal, 4)
             .contentShape(Rectangle())
             .opacity(self.track.isPlayable ? 1 : 0.5)
+            .clipped()
         }
         .buttonStyle(.interactiveRow(cornerRadius: 6))
         .disabled(!self.track.isPlayable)

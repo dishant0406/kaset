@@ -19,6 +19,7 @@ struct PlayerBar: View { // swiftlint:disable:this type_body_length
     @Environment(\.playerBarNavigationAction) private var navigationAction
     @Environment(\.playerBarCurrentAlbumID) private var currentRouteAlbumID
     @Environment(\.playerBarCurrentArtistID) private var currentRouteArtistID
+    @Environment(\.kasetPresentationMode) private var presentationMode
 
     /// Namespace for glass effect morphing and unioning.
     @Namespace private var playerNamespace
@@ -44,31 +45,14 @@ struct PlayerBar: View { // swiftlint:disable:this type_body_length
     @State private var lastProgressSecond: Int = -1
 
     var body: some View {
-        CompatGlassContainer(spacing: 0) {
-            GeometryReader { proxy in
-                let usesCompactDetails = proxy.size.width <= PlayerBarLayout.compactDetailsBreakpoint
-
-                HStack(spacing: 10) {
-                    self.songInfoSection(usesCompactDetails: usesCompactDetails)
-                        .frame(
-                            width: usesCompactDetails ? Self.compactSongInfoWidth : Self.fullSongInfoWidth,
-                            height: 52
-                        )
-
-                    self.progressSection
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 52)
-
-                    self.playbackOptionsSection
-                        .frame(width: 142, height: 52)
-                }
+        Group {
+            if self.presentationMode == .sidePanel {
+                self.compactBody
+            } else {
+                self.standardBody
             }
-            .frame(maxWidth: .infinity)
-            .frame(height: 52)
-            .compatGlass(interactive: true, in: .capsule)
-            .compatGlassID("playerBar", in: self.playerNamespace)
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, self.presentationMode == .sidePanel ? 8 : 16)
         .padding(.bottom, 8)
         .background(alignment: .bottom) {
             self.playerAreaFade
@@ -116,6 +100,103 @@ struct PlayerBar: View { // swiftlint:disable:this type_body_length
                 self.seekValue = self.playerService.progress / self.playerService.duration
             }
         }
+    }
+
+    private var standardBody: some View {
+        CompatGlassContainer(spacing: 0) {
+            GeometryReader { proxy in
+                let usesCompactDetails = proxy.size.width <= PlayerBarLayout.compactDetailsBreakpoint
+
+                HStack(spacing: 10) {
+                    self.songInfoSection(usesCompactDetails: usesCompactDetails)
+                        .frame(
+                            width: usesCompactDetails ? Self.compactSongInfoWidth : Self.fullSongInfoWidth,
+                            height: 52
+                        )
+
+                    self.progressSection
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 52)
+
+                    self.playbackOptionsSection
+                        .frame(width: 142, height: 52)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: 52)
+            .compatGlass(interactive: true, in: .capsule)
+            .compatGlassID("playerBar", in: self.playerNamespace)
+        }
+    }
+
+    private var compactBody: some View {
+        CompatGlassContainer(spacing: 0) {
+            VStack(spacing: 6) {
+                HStack(spacing: 8) {
+                    self.compactArtwork
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(self.playerService.currentTrack?.title ?? String(localized: "Not Playing"))
+                            .font(.system(size: 12, weight: .semibold))
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                        Text(self.playerService.currentTrack?.artistsDisplay ?? String(localized: "Kaset"))
+                            .font(.system(size: 10))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                    HStack(spacing: 6) {
+                        self.compactTransportButton(systemName: "backward.fill") {
+                            Task { await self.playerService.previous() }
+                        }
+                        self.compactTransportButton(systemName: self.playerService.isPlaying ? "pause.fill" : "play.fill") {
+                            Task { await self.playerService.playPause() }
+                        }
+                        self.compactTransportButton(systemName: "forward.fill") {
+                            Task { await self.playerService.next() }
+                        }
+                    }
+                }
+
+                self.progressSection
+                    .frame(height: 18)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity)
+            .compatGlass(interactive: true, in: .rect(cornerRadius: 18))
+            .compatGlassID("compactPlayerBar", in: self.playerNamespace)
+        }
+    }
+
+    private var compactArtwork: some View {
+        Group {
+            if let track = playerService.currentTrack {
+                SongThumbnailView(song: track, size: 34)
+            } else {
+                RoundedRectangle(cornerRadius: 7)
+                    .fill(.quaternary)
+                    .overlay {
+                        Image(systemName: "music.note")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                    }
+            }
+        }
+        .frame(width: 34, height: 34)
+    }
+
+    private func compactTransportButton(systemName: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: systemName)
+                .font(.system(size: 11, weight: .semibold))
+                .frame(width: 24, height: 24)
+        }
+        .buttonStyle(.plain)
+        .contentShape(Circle())
     }
 
     private var playerAreaFade: some View {

@@ -26,4 +26,8 @@ enum DetailContentLayout {
     /// Matches the previous fixed `.padding(.horizontal, 24)` so the resting
     /// layout is visually unchanged; only the scroll-under behavior is new.
     static let horizontalInset: CGFloat = 24
+
+    static func horizontalInset(for presentationMode: KasetPresentationMode) -> CGFloat {
+        presentationMode == .sidePanel ? 12 : self.horizontalInset
+    }
 }

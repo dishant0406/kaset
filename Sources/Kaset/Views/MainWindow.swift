@@ -26,6 +26,7 @@ struct MainWindow: View { // swiftlint:disable:this type_body_length
     @Environment(AccountService.self) private var accountService
     @Environment(SongLikeStatusManager.self) private var likeStatusManager
     @Environment(PodcastsAvailabilityService.self) private var podcastsAvailability
+    @Environment(\.kasetPresentationMode) private var presentationMode
     @Environment(\.searchFocusTrigger) private var searchFocusTrigger
     @Environment(\.showCommandBar) private var showCommandBar
     @Environment(\.showWhatsNew) private var showWhatsNew
@@ -207,7 +208,7 @@ struct MainWindow: View { // swiftlint:disable:this type_body_length
             AccountErrorToast()
                 .padding(.top, 60)
         }
-        .frame(minWidth: MainWindowLayout.minimumWidth, minHeight: MainWindowLayout.minimumHeight)
+        .frame(minWidth: self.minimumContentWidth, minHeight: self.minimumContentHeight)
         .onChange(of: self.showCommandBar.wrappedValue) { _, newValue in
             if newValue {
                 self.presentCommandBarIfAvailable()
@@ -393,62 +394,174 @@ struct MainWindow: View { // swiftlint:disable:this type_body_length
 
     // MARK: - Main Content
 
+    @ViewBuilder
     private var mainContent: some View {
-        ZStack(alignment: .trailing) {
-            // Main navigation content — sidebar and detail swap with the active source.
-            NavigationSplitView(columnVisibility: self.$columnVisibility) {
-                if self.settings.appSource == .music {
-                    Sidebar(
-                        selection: self.$navigationSelection,
-                        pinnedSelection: self.$selectedSidebarPinnedItem
-                    )
-                } else {
-                    YouTubeSidebar(selection: self.$youtubeNavigationSelection)
+        if self.presentationMode == .sidePanel {
+            self.compactMainContent
+        } else {
+            ZStack(alignment: .trailing) {
+                // Main navigation content — sidebar and detail swap with the active source.
+                NavigationSplitView(columnVisibility: self.$columnVisibility) {
+                    if self.settings.appSource == .music {
+                        Sidebar(
+                            selection: self.$navigationSelection,
+                            pinnedSelection: self.$selectedSidebarPinnedItem
+                        )
+                    } else {
+                        YouTubeSidebar(selection: self.$youtubeNavigationSelection)
+                    }
+                } detail: {
+                    if self.settings.appSource == .music {
+                        self.detailView(
+                            for: self.navigationSelection,
+                            pinnedItem: self.selectedSidebarPinnedItem,
+                            client: self.client
+                        )
+                    } else {
+                        YouTubeContentView(
+                            selection: self.youtubeNavigationSelection,
+                            store: self.youtubeStore
+                        )
+                    }
                 }
-            } detail: {
-                if self.settings.appSource == .music {
-                    self.detailView(
-                        for: self.navigationSelection,
-                        pinnedItem: self.selectedSidebarPinnedItem,
-                        client: self.client
-                    )
-                } else {
-                    YouTubeContentView(
-                        selection: self.youtubeNavigationSelection,
-                        store: self.youtubeStore
-                    )
+                .id(self.contentResetID)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
+                    // Ensure the sidebar returns when the app is re-activated from the Dock or app switcher.
+                    if self.columnVisibility != .all {
+                        self.columnVisibility = .all
+                    }
                 }
-            }
-            .id(self.contentResetID)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
-                // Ensure the sidebar returns when the app is re-activated from the Dock or app switcher.
-                if self.columnVisibility != .all {
-                    self.columnVisibility = .all
-                }
-            }
 
-            // Right sidebar overlay - either lyrics or queue (mutually exclusive)
-            self.rightSidebarOverlay(client: self.client)
+                // Right sidebar overlay - either lyrics or queue (mutually exclusive)
+                self.rightSidebarOverlay(client: self.client)
+            }
+            .animation(.easeInOut(duration: 0.25), value: self.playerService.showLyrics)
+            .animation(.easeInOut(duration: 0.25), value: self.playerService.showQueue)
+            .frame(minWidth: self.minimumContentWidth, minHeight: self.minimumContentHeight)
+            .toolbar {
+                if self.supportsCommandBarUI {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button {
+                            self.presentCommandBarIfAvailable()
+                        } label: {
+                            Image(systemName: "sparkles")
+                                .font(.system(size: 14))
+                                .foregroundStyle(.primary)
+                        }
+                        .keyboardShortcut("k", modifiers: .command)
+                        .help(String(localized: "Open Command Bar (⌘K)"))
+                        .accessibilityIdentifier(AccessibilityID.MainWindow.aiButton)
+                    }
+                }
+            }
+        }
+    }
+
+    private var compactMainContent: some View {
+        VStack(spacing: 0) {
+            self.compactNavigationBar
+
+            Divider()
+
+            ZStack(alignment: .trailing) {
+                NavigationStack {
+                    self.compactDetailView
+                        .navigationDestinations(client: self.client)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                self.rightSidebarOverlay(client: self.client)
+            }
         }
         .animation(.easeInOut(duration: 0.25), value: self.playerService.showLyrics)
         .animation(.easeInOut(duration: 0.25), value: self.playerService.showQueue)
-        .frame(minWidth: MainWindowLayout.minimumWidth, minHeight: MainWindowLayout.minimumHeight)
-        .toolbar {
-            if self.supportsCommandBarUI {
-                ToolbarItem(placement: .primaryAction) {
-                    Button {
-                        self.presentCommandBarIfAvailable()
-                    } label: {
-                        Image(systemName: "sparkles")
-                            .font(.system(size: 14))
-                            .foregroundStyle(.primary)
-                    }
-                    .keyboardShortcut("k", modifiers: .command)
-                    .help(String(localized: "Open Command Bar (⌘K)"))
-                    .accessibilityIdentifier(AccessibilityID.MainWindow.aiButton)
-                }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var compactDetailView: some View {
+        Group {
+            if self.settings.appSource == .music {
+                self.detailView(
+                    for: self.navigationSelection,
+                    pinnedItem: self.selectedSidebarPinnedItem,
+                    client: self.client
+                )
+            } else {
+                YouTubeContentView(
+                    selection: self.youtubeNavigationSelection,
+                    store: self.youtubeStore
+                )
             }
+        }
+    }
+
+    private var compactNavigationBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                if self.settings.appSource == .music {
+                    self.compactMusicNavigationButton(.home)
+                    self.compactMusicNavigationButton(.search)
+                    self.compactMusicNavigationButton(.library)
+                    self.compactMusicNavigationButton(.likedMusic)
+                    self.compactMusicNavigationButton(.history)
+                } else {
+                    self.compactYouTubeNavigationButton(.home)
+                    self.compactYouTubeNavigationButton(.search)
+                    self.compactYouTubeNavigationButton(.subscriptions)
+                    self.compactYouTubeNavigationButton(.playlists)
+                }
+
+                Button(self.settings.appSource == .music ? "YouTube" : "Music") {
+                    if self.settings.appSource == .video {
+                        self.youtubePlayerService.prepareForSourceSwitch()
+                    }
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        self.settings.appSource = self.settings.appSource == .music ? .video : .music
+                    }
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+        }
+    }
+
+    @ViewBuilder
+    private func compactMusicNavigationButton(_ item: NavigationItem) -> some View {
+        let isSelected = self.navigationSelection == item && self.selectedSidebarPinnedItem == nil
+        if isSelected {
+            Button(item.displayName) {
+                self.selectedSidebarPinnedItem = nil
+                self.navigationSelection = item
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.small)
+        } else {
+            Button(item.displayName) {
+                self.selectedSidebarPinnedItem = nil
+                self.navigationSelection = item
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+        }
+    }
+
+    @ViewBuilder
+    private func compactYouTubeNavigationButton(_ item: YouTubeNavigationItem) -> some View {
+        if self.youtubeNavigationSelection == item {
+            Button(item.displayName) {
+                self.youtubeNavigationSelection = item
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.small)
+        } else {
+            Button(item.displayName) {
+                self.youtubeNavigationSelection = item
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
         }
     }
 
@@ -463,6 +576,14 @@ struct MainWindow: View { // swiftlint:disable:this type_body_length
         PlatformCapabilities.supportsCommandBar(usesLegacyMacOS15UI: self.usesLegacyMacOS15UI)
             && self.settings.appSource == .music
             && self.hasPersonalAccount
+    }
+
+    private var minimumContentWidth: CGFloat {
+        self.presentationMode == .sidePanel ? 0 : MainWindowLayout.minimumWidth
+    }
+
+    private var minimumContentHeight: CGFloat {
+        self.presentationMode == .sidePanel ? 0 : MainWindowLayout.minimumHeight
     }
 
     /// Right sidebar overlay showing either lyrics or queue as glass panels (mutually exclusive).
@@ -669,7 +790,7 @@ struct MainWindow: View { // swiftlint:disable:this type_body_length
                 .controlSize(.regular)
                 .frame(width: 20, height: 20)
         }
-        .frame(minWidth: MainWindowLayout.minimumWidth, minHeight: MainWindowLayout.minimumHeight)
+        .frame(minWidth: self.minimumContentWidth, minHeight: self.minimumContentHeight)
     }
 
     private func handleAuthStateChange(oldState: AuthService.State, newState: AuthService.State) {

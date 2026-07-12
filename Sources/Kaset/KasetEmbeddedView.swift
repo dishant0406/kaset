@@ -1,6 +1,29 @@
 import SwiftUI
 
+// MARK: - KasetEmbeddedConfiguration
+
+public struct KasetEmbeddedConfiguration: Sendable {
+    public var presentationMode: KasetPresentationMode
+
+    public init(presentationMode: KasetPresentationMode = .standalone) {
+        self.presentationMode = presentationMode
+    }
+
+    public static let standalone = Self(presentationMode: .standalone)
+    public static let sidePanel = Self(presentationMode: .sidePanel)
+}
+
+// MARK: - KasetPresentationMode
+
+public enum KasetPresentationMode: Sendable {
+    case standalone
+    case sidePanel
+}
+
+// MARK: - KasetEmbeddedView
+
 public struct KasetEmbeddedView: View {
+    private let configuration: KasetEmbeddedConfiguration
     @State private var authService = AuthService()
     @State private var webKitManager = WebKitManager.shared
     @State private var playerService = PlayerService()
@@ -24,7 +47,8 @@ public struct KasetEmbeddedView: View {
     @State private var showWhatsNew = false
     @State private var didCompleteStartupPlaybackCleanup = false
 
-    public init() {
+    public init(configuration: KasetEmbeddedConfiguration = .standalone) {
+        self.configuration = configuration
         Bundle.enableAppLocalizationOverride()
 
         let auth = AuthService()
@@ -108,6 +132,7 @@ public struct KasetEmbeddedView: View {
         .environment(\.showCommandBar, self.$showCommandBar)
         .environment(\.showWhatsNew, self.$showWhatsNew)
         .environment(\.usesLegacyMacOS15UI, self.settings.useLegacyMacOS15UI)
+        .environment(\.kasetPresentationMode, self.configuration.presentationMode)
         .task {
             await self.initializeSession()
         }

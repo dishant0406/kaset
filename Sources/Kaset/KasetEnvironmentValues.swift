@@ -19,3 +19,7 @@ extension EnvironmentValues {
 extension EnvironmentValues {
     @Entry var usesLegacyMacOS15UI = false
 }
+
+extension EnvironmentValues {
+    @Entry var kasetPresentationMode: KasetPresentationMode = .standalone
+}
